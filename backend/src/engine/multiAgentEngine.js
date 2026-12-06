@@ -3,7 +3,7 @@ import { requestStructuredCompletion } from './openRouterClient.js';
 
 const SENTIMENTS = ['Positive', 'Negative', 'Neutral', 'Uncertain'];
 const LANGUAGES = ['English', 'Tamil', 'Tanglish', 'Mixed', 'Other', 'Unknown'];
-const BATCH_SIZE = Math.min(20, Math.max(1, Number(process.env.AI_BATCH_SIZE || 8)));
+const BATCH_SIZE = Math.min(30, Math.max(1, Number(process.env.AI_BATCH_SIZE || 25)));
 const REVIEW_THRESHOLD = Math.min(0.9, Math.max(0, Number(process.env.AI_REVIEW_THRESHOLD || 0.55)));
 
 const predictionSchema = {
@@ -77,7 +77,7 @@ async function classifyInBatches(records, mode) {
   const batches = [];
   for (let i = 0; i < records.length; i += BATCH_SIZE) batches.push(records.slice(i, i + BATCH_SIZE));
   const output = [];
-  const concurrency = 3;
+  const concurrency = 5;
   for (let i = 0; i < batches.length; i += concurrency) {
     const completed = await Promise.all(batches.slice(i, i + concurrency).map((batch) => classifyBatch(batch, mode)));
     output.push(...completed.flat());

@@ -2,7 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { parse } from 'csv-parse/sync';
 import { v4 as uuidv4 } from 'uuid';
-import { isFirebaseConfigured } from '../config/firebase.js';
+import { isFirebaseConfigured, firebaseInitError } from '../config/firebase.js';
 import { verifyAuth, requireAdmin } from '../middleware/auth.js';
 import { dataStore } from '../data/store.js';
 import {
@@ -25,6 +25,7 @@ router.get('/health', (req, res) => {
     status: 'ok',
     service: 'Hadoop-Based Social Media Sentiment Analysis API',
     firebaseMode: isFirebaseConfigured ? 'cloud-firestore' : 'not-configured',
+    firebaseInitError: isFirebaseConfigured ? null : firebaseInitError,
     aiProvider: 'OpenRouter',
     aiConfigured: Boolean(process.env.OPENROUTER_API_KEY),
     timestamp: new Date().toISOString(),

@@ -11,10 +11,23 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(helmet());
-const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((origin) => origin.trim()).filter(Boolean);
+const DEFAULT_ORIGINS = [
+  'https://social-media-comments-analyse.web.app',
+  'https://social-media-comments-analyse.firebaseapp.com',
+  'http://localhost:5173',
+];
+const envOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+const allowedOrigins = [...new Set([...DEFAULT_ORIGINS, ...envOrigins])];
+
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) return callback(null, true);
+    const cleanOrigin = origin ? origin.replace(/\/+$/, '') : '';
+    if (!cleanOrigin || allowedOrigins.includes('*') || allowedOrigins.includes(cleanOrigin)) {
+      return callback(null, true);
+    }
     return callback(new Error('Origin is not allowed by CORS.'));
   },
   credentials: false,

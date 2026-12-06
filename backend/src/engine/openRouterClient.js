@@ -8,9 +8,11 @@ export async function requestStructuredCompletion({
   model = process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini',
   fetchImpl = fetch,
 }) {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) {
-    const error = new Error('OpenRouter is not configured. Add OPENROUTER_API_KEY to the Render environment variables.');
+  const apiKey = (process.env.OPENROUTER_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '');
+  if (!apiKey || apiKey.includes('your-openrouter-api-key')) {
+    const error = new Error('OpenRouter is not configured. Add a valid OPENROUTER_API_KEY to Render Environment Variables.');
     error.status = 503;
     throw error;
   }
@@ -43,7 +45,11 @@ export async function requestStructuredCompletion({
   const payload = await response.json().catch(() => ({}));
   const providerError = payload.error || payload.choices?.[0]?.error;
   if (!response.ok || providerError) {
-    const message = providerError?.message || payload.error?.message || `OpenRouter request failed (${response.status}).`;
+    const rawMsg = providerError?.message || payload.error?.message || `OpenRouter request failed (${response.status}).`;
+    const message =
+      response.status === 401 || rawMsg.toLowerCase().includes('user not found')
+        ? 'OpenRouter API key is invalid or expired ("User not found."). Create a new key at https://openrouter.ai/keys and update OPENROUTER_API_KEY in Render.'
+        : rawMsg;
     const error = new Error(message);
     error.status = response.status || 502;
     throw error;
