@@ -1,0 +1,13 @@
+{
+  "name": "hadoop-social-media-sentiment-analysis",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Hadoop-Based Social Media Sentiment Analysis Platform (React, Node.js/Express, Firebase, JavaScript MapReduce & HDFS Simulation)",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "test:backend": "npm --prefix backend test"
+  }
+}

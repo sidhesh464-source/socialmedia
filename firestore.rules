@@ -1,0 +1,512 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: users
+    // Document ID: {uid} (matches Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable, must match document ID)
+    //   - email: string (required, immutable on self-update, valid email, <= 254 chars)
+    //   - displayName: string (required, 1..100 chars)
+    //   - role: string (required, 'admin' or 'analyst'; 'analyst' only on self-create)
+    //   - organization: string (optional, 0..150 chars)
+    //   - createdAt: timestamp (required, immutable)
+    //   - updatedAt: timestamp (required)
+    //
+    // Collection: datasets
+    // Document ID: {datasetId}
+    // Fields:
+    //   - name: string (required, 1..200 chars)
+    //   - fileName: string (required, 1..255 chars)
+    //   - sourceType: string (required, 1..50 chars)
+    //   - platform: string (required, 1..50 chars)
+    //   - recordCount: int (required, >= 0)
+    //   - sizeBytes: int (required, >= 0)
+    //   - status: string (required, 1..50 chars)
+    //   - hdfsPath: string (required, 1..500 chars)
+    //   - blockCount: int (required, >= 0)
+    //   - replicationFactor: int (required, 0..100)
+    //   - createdBy: string (required, immutable, matches creator UID)
+    //   - createdAt: timestamp (required, immutable)
+    //   - duplicateCount: int (optional, >= 0)
+    //   - invalidCount: int (optional, >= 0)
+    //   - blocks: list (optional, <= 1000 items)
+    //   - isHdfsSimulation: bool (optional)
+    //   - updatedAt: timestamp|string (optional, <= 64 chars if string)
+    //
+    // Collection: socialMediaPosts
+    // Document ID: {postId}
+    // Fields:
+    //   - datasetId: string (required, 1..128 chars)
+    //   - platform: string (required, 1..50 chars)
+    //   - username: string (required, 1..100 chars)
+    //   - content: string (required, 1..5000 chars)
+    //   - cleanedContent: string (required, 0..5000 chars)
+    //   - sentiment: string (required, 1..50 chars)
+    //   - createdBy: string (required, immutable, matches creator UID)
+    //   - createdAt: timestamp (required, immutable)
+    //   - postTimestamp: timestamp|string (optional, <= 64 chars if string)
+    //   - score: number (optional, -1000..1000)
+    //   - confidence: number (optional, 0..100)
+    //   - matchedPositive: list (optional, <= 200 items)
+    //   - matchedNegative: list (optional, <= 200 items)
+    //   - lastJobId: string (optional, 1..128 chars)
+    //
+    // Collection: processingJobs
+    // Document ID: {jobId}
+    // Fields:
+    //   - datasetId: string (required, 1..128 chars)
+    //   - status: string (required, 1..50 chars)
+    //   - totalRecords: int (required, >= 0)
+    //   - processedRecords: int (required, 0..totalRecords)
+    //   - createdBy: string (required, immutable, matches creator UID)
+    //   - createdAt: timestamp (required, immutable)
+    //   - datasetName: string (optional, 1..200 chars)
+    //   - positiveCount: int (optional, >= 0)
+    //   - negativeCount: int (optional, >= 0)
+    //   - neutralCount: int (optional, >= 0)
+    //   - positivePercentage: number (optional, 0..100)
+    //   - negativePercentage: number (optional, 0..100)
+    //   - neutralPercentage: number (optional, 0..100)
+    //   - processingTimeMs: number (optional, >= 0)
+    //   - shuffleSummary: map (optional, <= 20 keys)
+    //   - reducerOutput: map (optional, <= 20 keys)
+    //   - platformBreakdown: list (optional, <= 50 items)
+    //   - topKeywords: list (optional, <= 100 items)
+    //   - overallSentiment: string (optional, 1..100 chars)
+    //   - mapperSample: list (optional, <= 100 items)
+    //   - completedAt: timestamp|string (optional, <= 64 chars if string)
+    //
+    // Collection: sentimentResults
+    // Document ID: {resultId}
+    // Fields:
+    //   - jobId: string (required, 1..128 chars)
+    //   - datasetId: string (required, 1..128 chars)
+    //   - postId: string (required, 1..128 chars)
+    //   - sentiment: string (required, 1..50 chars)
+    //   - createdBy: string (required, immutable, matches creator UID)
+    //   - createdAt: timestamp (required, immutable)
+    //   - platform: string (optional, 1..50 chars)
+    //   - username: string (optional, 1..100 chars)
+    //   - cleanedText: string (optional, 0..5000 chars)
+    //   - score: number (optional, -1000..1000)
+    //   - confidence: number (optional, 0..100)
+    //   - matchedPositive: list (optional, <= 200 items)
+    //   - matchedNegative: list (optional, <= 200 items)
+    //   - negatedMatches: list (optional, <= 200 items)
+    //   - method: string (optional, 1..150 chars)
+    //
+    // Collection: storageLogs (append-only; admin-deletable)
+    // Document ID: {logId}
+    // Fields:
+    //   - datasetId: string (required, 1..128 chars)
+    //   - action: string (required, 1..100 chars)
+    //   - hdfsPath: string (required, 1..500 chars)
+    //   - createdBy: string (required, matches creator UID)
+    //   - createdAt: timestamp (required)
+    //   - blockId: string (optional, 1..128 chars)
+    //   - node: string (optional, 1..200 chars)
+    //   - status: string (optional, 1..50 chars)
+    //   - details: string (optional, 0..1000 chars)
+    //
+    // Collection: activityLogs (strictly immutable audit log)
+    // Document ID: {logId}
+    // Fields:
+    //   - uid: string (required, matches creator UID)
+    //   - action: string (required, 1..200 chars)
+    //   - module: string (required, 1..100 chars)
+    //   - createdAt: timestamp (required)
+    //   - userEmail: string (optional, 0..254 chars)
+    //   - details: string (optional, 0..1000 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function isCreator(createdBy) {
+      return isAuthenticated() && request.auth.uid == createdBy;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('role', '') == 'admin' ||
+        request.auth.token.get('admin', false) == true ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        validString(request.resource.data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalIntMin(field, minVal) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is int && request.resource.data[field] >= minVal);
+    }
+
+    function isValidOptionalNumberRange(field, minVal, maxVal) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is number &&
+         request.resource.data[field] >= minVal &&
+         request.resource.data[field] <= maxVal);
+    }
+
+    function isValidOptionalNumberMin(field, minVal) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is number && request.resource.data[field] >= minVal);
+    }
+
+    function isValidOptionalBool(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is bool;
+    }
+
+    function isValidOptionalList(field, maxSize) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is list && request.resource.data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalMap(field, maxSize) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is map && request.resource.data[field].size() <= maxSize);
+    }
+
+    function isValidOptionalTimestampOrString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is timestamp ||
+        validString(request.resource.data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data) {
+      let allowed = ['uid', 'email', 'displayName', 'role', 'organization', 'createdAt', 'updatedAt'];
+      let required = ['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.uid, 1, 128) &&
+        isValidEmail(data.email) &&
+        validString(data.displayName, 1, 100) &&
+        data.role in ['admin', 'analyst'] &&
+        isValidOptionalString('organization', 0, 150) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDataset(data) {
+      let required = [
+        'name', 'fileName', 'sourceType', 'platform',
+        'recordCount', 'sizeBytes', 'status', 'hdfsPath',
+        'blockCount', 'replicationFactor', 'createdBy', 'createdAt'
+      ];
+      let allowed = [
+        'name', 'fileName', 'sourceType', 'platform',
+        'recordCount', 'sizeBytes', 'status', 'hdfsPath',
+        'blockCount', 'replicationFactor', 'createdBy', 'createdAt',
+        'duplicateCount', 'invalidCount', 'blocks', 'isHdfsSimulation', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.name, 1, 200) &&
+        validString(data.fileName, 1, 255) &&
+        validString(data.sourceType, 1, 50) &&
+        validString(data.platform, 1, 50) &&
+        data.recordCount is int && data.recordCount >= 0 &&
+        data.sizeBytes is int && data.sizeBytes >= 0 &&
+        validString(data.status, 1, 50) &&
+        validString(data.hdfsPath, 1, 500) &&
+        data.blockCount is int && data.blockCount >= 0 &&
+        data.replicationFactor is int && data.replicationFactor >= 0 && data.replicationFactor <= 100 &&
+        validString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        isValidOptionalIntMin('duplicateCount', 0) &&
+        isValidOptionalIntMin('invalidCount', 0) &&
+        isValidOptionalList('blocks', 1000) &&
+        isValidOptionalBool('isHdfsSimulation') &&
+        isValidOptionalTimestampOrString('updatedAt', 1, 64);
+    }
+
+    function isValidSocialMediaPost(data) {
+      let required = [
+        'datasetId', 'platform', 'username', 'content',
+        'cleanedContent', 'sentiment', 'createdBy', 'createdAt'
+      ];
+      let allowed = [
+        'datasetId', 'platform', 'username', 'content',
+        'cleanedContent', 'sentiment', 'createdBy', 'createdAt',
+        'postTimestamp', 'score', 'confidence', 'matchedPositive',
+        'matchedNegative', 'lastJobId'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.datasetId, 1, 128) &&
+        validString(data.platform, 1, 50) &&
+        validString(data.username, 1, 100) &&
+        validString(data.content, 1, 5000) &&
+        validString(data.cleanedContent, 0, 5000) &&
+        validString(data.sentiment, 1, 50) &&
+        validString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        isValidOptionalTimestampOrString('postTimestamp', 1, 64) &&
+        isValidOptionalNumberRange('score', -1000, 1000) &&
+        isValidOptionalNumberRange('confidence', 0, 100) &&
+        isValidOptionalList('matchedPositive', 200) &&
+        isValidOptionalList('matchedNegative', 200) &&
+        isValidOptionalString('lastJobId', 1, 128);
+    }
+
+    function isValidProcessingJob(data) {
+      let required = [
+        'datasetId', 'status', 'totalRecords',
+        'processedRecords', 'createdBy', 'createdAt'
+      ];
+      let allowed = [
+        'datasetId', 'status', 'totalRecords',
+        'processedRecords', 'createdBy', 'createdAt',
+        'datasetName', 'positiveCount', 'negativeCount', 'neutralCount',
+        'uncertainCount', 'positivePercentage', 'negativePercentage',
+        'neutralPercentage', 'uncertainPercentage', 'avgConfidence',
+        'processingTimeMs', 'shuffleSummary', 'reducerOutput',
+        'platformBreakdown', 'topKeywords', 'overallSentiment',
+        'mapperSample', 'completedAt'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.datasetId, 1, 128) &&
+        validString(data.status, 1, 50) &&
+        data.totalRecords is int && data.totalRecords >= 0 &&
+        data.processedRecords is int && data.processedRecords >= 0 && data.processedRecords <= data.totalRecords &&
+        validString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        isValidOptionalString('datasetName', 1, 200) &&
+        isValidOptionalIntMin('positiveCount', 0) &&
+        isValidOptionalIntMin('negativeCount', 0) &&
+        isValidOptionalIntMin('neutralCount', 0) &&
+        isValidOptionalIntMin('uncertainCount', 0) &&
+        isValidOptionalNumberRange('positivePercentage', 0, 100) &&
+        isValidOptionalNumberRange('negativePercentage', 0, 100) &&
+        isValidOptionalNumberRange('neutralPercentage', 0, 100) &&
+        isValidOptionalNumberRange('uncertainPercentage', 0, 100) &&
+        isValidOptionalNumberRange('avgConfidence', 0, 1) &&
+        isValidOptionalNumberMin('processingTimeMs', 0) &&
+        isValidOptionalMap('shuffleSummary', 20) &&
+        isValidOptionalMap('reducerOutput', 20) &&
+        isValidOptionalList('platformBreakdown', 50) &&
+        isValidOptionalList('topKeywords', 100) &&
+        isValidOptionalString('overallSentiment', 1, 100) &&
+        isValidOptionalList('mapperSample', 100) &&
+        isValidOptionalTimestampOrString('completedAt', 1, 64);
+    }
+
+    function isValidSentimentResult(data) {
+      let required = ['jobId', 'datasetId', 'postId', 'sentiment', 'createdBy', 'createdAt'];
+      let allowed = [
+        'jobId', 'datasetId', 'postId', 'sentiment', 'createdBy', 'createdAt',
+        'platform', 'username', 'cleanedText', 'score', 'confidence',
+        'matchedPositive', 'matchedNegative', 'negatedMatches', 'method'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.jobId, 1, 128) &&
+        validString(data.datasetId, 1, 128) &&
+        validString(data.postId, 1, 128) &&
+        validString(data.sentiment, 1, 50) &&
+        validString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        isValidOptionalString('platform', 1, 50) &&
+        isValidOptionalString('username', 1, 100) &&
+        isValidOptionalString('cleanedText', 0, 5000) &&
+        isValidOptionalNumberRange('score', -1000, 1000) &&
+        isValidOptionalNumberRange('confidence', 0, 100) &&
+        isValidOptionalList('matchedPositive', 200) &&
+        isValidOptionalList('matchedNegative', 200) &&
+        isValidOptionalList('negatedMatches', 200) &&
+        isValidOptionalString('method', 1, 150);
+    }
+
+    function isValidStorageLog(data) {
+      let required = ['datasetId', 'action', 'hdfsPath', 'createdBy', 'createdAt'];
+      let allowed = [
+        'datasetId', 'action', 'hdfsPath', 'createdBy', 'createdAt',
+        'blockId', 'node', 'status', 'details'
+      ];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.datasetId, 1, 128) &&
+        validString(data.action, 1, 100) &&
+        validString(data.hdfsPath, 1, 500) &&
+        validString(data.createdBy, 1, 128) &&
+        data.createdAt is timestamp &&
+        isValidOptionalString('blockId', 1, 128) &&
+        isValidOptionalString('node', 1, 200) &&
+        isValidOptionalString('status', 1, 50) &&
+        isValidOptionalString('details', 0, 1000);
+    }
+
+    function isValidActivityLog(data) {
+      let required = ['uid', 'action', 'module', 'createdAt'];
+      let allowed = ['uid', 'action', 'module', 'createdAt', 'userEmail', 'details'];
+      return hasOnlyAllowedFields(allowed) &&
+        hasRequiredFields(required) &&
+        validString(data.uid, 1, 128) &&
+        validString(data.action, 1, 200) &&
+        validString(data.module, 1, 100) &&
+        data.createdAt is timestamp &&
+        isValidOptionalString('userEmail', 0, 254) &&
+        isValidOptionalString('details', 0, 1000);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users: PII protected; self-registration restricted to 'analyst'
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid) &&
+        isValidUser(request.resource.data) &&
+        uidUnchanged() &&
+        request.resource.data.uid == uid &&
+        request.resource.data.role == 'analyst';
+      allow update: if isValidUser(request.resource.data) &&
+        uidNotModified() &&
+        areImmutableFieldsUnchanged(['uid', 'email', 'createdAt']) &&
+        (
+          (isOwner(uid) &&
+           request.resource.data.role == resource.data.role &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'organization', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && request.auth.uid != uid;
+    }
+
+    // 2. Datasets: Authenticated read; creator or admin can update/delete
+    match /datasets/{datasetId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidDataset(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if (isCreator(resource.data.createdBy) || isAdmin()) &&
+        isValidDataset(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdBy', 'createdAt']);
+      allow delete: if isCreator(resource.data.createdBy) || isAdmin();
+    }
+
+    // 3. Social Media Posts: Authenticated read; creator or admin can update/delete
+    match /socialMediaPosts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidSocialMediaPost(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if (isCreator(resource.data.createdBy) || isAdmin()) &&
+        isValidSocialMediaPost(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdBy', 'createdAt']);
+      allow delete: if isCreator(resource.data.createdBy) || isAdmin();
+    }
+
+    // 4. Processing Jobs: Authenticated read; creator or admin can update/delete
+    match /processingJobs/{jobId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidProcessingJob(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if (isCreator(resource.data.createdBy) || isAdmin()) &&
+        isValidProcessingJob(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdBy', 'createdAt']);
+      allow delete: if isCreator(resource.data.createdBy) || isAdmin();
+    }
+
+    // 5. Sentiment Results: Authenticated read; creator or admin can update/delete
+    match /sentimentResults/{resultId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidSentimentResult(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if (isCreator(resource.data.createdBy) || isAdmin()) &&
+        isValidSentimentResult(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdBy', 'createdAt']);
+      allow delete: if isCreator(resource.data.createdBy) || isAdmin();
+    }
+
+    // 6. Storage Logs: Authenticated read/create; immutable (no update); admin-only delete
+    match /storageLogs/{logId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidStorageLog(request.resource.data) &&
+        request.resource.data.createdBy == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // 7. Activity Logs: Owner or admin read; owner create; strictly immutable
+    match /activityLogs/{logId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() &&
+        isValidActivityLog(request.resource.data) &&
+        uidUnchanged() &&
+        request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Default deny all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
