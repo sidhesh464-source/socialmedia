@@ -185,18 +185,39 @@ export async function parseDatasetBuffer(buffer, originalName = 'dataset.csv') {
 
   if (ext === '.pdf') {
     const { text } = await extractText(new Uint8Array(buffer), { mergePages: true });
+    const isNoiseLine = (l) => {
+      if (l.length < 4) return true;
+      if (/^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i.test(l)) return true;
+      if (/unlabelled\s+synthetic\s+test\s+data/i.test(l)) return true;
+      if (/^(id|s\.?\s*no\.?|no\.?)\s+platform\s+user/i.test(l)) return true;
+      if (/^platform\s+username\s+(post|content|comment)/i.test(l)) return true;
+      if (/^(hadoop-based\s+social\s+media|unlabelled\s+sample\s+input|testing\s+purpose:|note:|website\s+should\s+determine|records\s+to\s+csv)/i.test(l)) return true;
+      return false;
+    };
+
     const rawLines = String(text || '')
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .filter((l) => {
-        if (l.length < 4) return false;
-        if (/^(page\s*)?\d+(\s*(of|\/)\s*\d+)?$/i.test(l)) return false;
-        if (/^(s\.?\s*no\.?|id|no\.?)\s+(platform|user|username|post|content|text)/i.test(l)) return false;
-        return true;
-      });
+      .filter((l) => !isNoiseLine(l));
 
     if (!rawLines.length) {
       throw new Error('No readable text lines found in PDF.');
+    }
+
+    // Detect structured numbered table rows: "1 X @arun_reviews This new phone..."
+    const tableRowRegex = /^(\d+)\s+(X|Twitter|Instagram|YouTube|Facebook|Other)\s+(@?\S+)\s+(.+)$/i;
+    const tableRowMatches = rawLines.filter((l) => tableRowRegex.test(l));
+
+    if (tableRowMatches.length >= 2) {
+      const records = tableRowMatches.map((line) => {
+        const m = line.match(tableRowRegex);
+        return {
+          platform: m[2],
+          username: m[3].replace(/^@/, ''),
+          content: m[4].trim(),
+        };
+      });
+      return { records, detectedFormat: 'pdf' };
     }
 
     const isRowStart = (line) =>
